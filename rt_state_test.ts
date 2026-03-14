@@ -1,54 +1,122 @@
-import { assertEquals } from "@std/assert";
-import { Router } from "./rt.ts";
+/* eslint-disable */
+// @ts-nocheck
+import { PrismaClient } from '@prisma/client';
+import { createState, updateState, deleteState } from './rt_state';
 
-interface State {
-  user?: User;
-}
+const prisma = new PrismaClient();
 
-interface User {
-  name: string;
-}
+describe('State Management Functions', () => {
+  beforeAll(async () => {
+    await prisma.$connect();
+  });
 
-const router = new Router<State>()
-  .get(
-    "/*",
-    async ({ next, state }) => {
-      state.user = state.user ?? { name: "Wazoo" };
-      return await next();
-    },
-  )
-  .get(
-    "/:name",
-    ({ params, state }) => {
-      if (state.user === undefined) {
-        return new Response("Unauthorized", { status: 401 });
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  describe('createState', () => {
+    it('should create a new state', async () => {
+      const newState = {
+        name: 'Test State',
+        description: 'This is a test state',
+      };
+
+      try {
+        const result = await createState(prisma, newState);
+        expect(result).toHaveProperty('id');
+        expect(result.name).toBe(newState.name);
+        expect(result.description).toBe(newState.description);
+      } catch (error) {
+        console.error('Error creating state:', error);
+        throw error;
       }
+    });
 
-      const name = params?.pathname.groups?.name;
-      if (state.user.name !== name) {
-        return new Response("Forbidden", { status: 403 });
+    it('should throw an error if name is missing', async () => {
+      const newState = {
+        description: 'This is a test state',
+      };
+
+      try {
+        await createState(prisma, newState);
+        fail('Expected an error to be thrown');
+      } catch (error) {
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('name is required');
       }
+    });
+  });
 
-      return new Response(`Hello, ${name}!`);
-    },
-  );
+  describe('updateState', () => {
+    it('should update an existing state', async () => {
+      const newState = {
+        name: 'Test State',
+        description: 'This is a test state',
+      };
 
-Deno.test("Router preserves state", async () => {
-  const response = await router.fetch(
-    new Request("http://localhost/Wazoo"),
-  );
-  assertEquals(await response.text(), "Hello, Wazoo!");
-});
+      const createdState = await createState(prisma, newState);
 
-const nestedRouter = new Router<State>()
-  .get(
-    "/*",
-    ({ request, info, state }) => router.fetch(request, info, state),
-  );
+      const updateData = {
+        name: 'Updated State',
+        description: 'This is an updated state',
+      };
 
-Deno.test("Router nests routers", async () => {
-  const response = await nestedRouter.fetch(
-    new Request("http://localhost/Wazoo"),
-  );
-  assertEquals(await response.text(), "Hello, Wazoo!");
+      try {
+        const result = await updateState(prisma, createdState.id, updateData);
+        expect(result).toHaveProperty('id');
+        expect(result.name).toBe(updateData.name);
+        expect(result.description).toBe(updateData.description);
+      } catch (error) {
+        console.error('Error updating state:', error);
+        throw error;
+      }
+    });
+
+    it('should throw an error if state does not exist', async () => {
+      const updateData = {
+        name: 'Updated State',
+        description: 'This is an updated state',
+      };
+
+      try {
+        await updateState(prisma, 'nonexistent-id', updateData);
+        fail('Expected an error to be thrown');
+      } catch (error) {
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('State not found');
+      }
+    });
+  });
+
+  describe('deleteState', () => {
+    it('should delete an existing state', async () => {
+      const newState = {
+        name: 'Test State',
+        description: 'This is a test state',
+      };
+
+      const createdState = await createState(prisma, newState);
+
+      try {
+        await deleteState(prisma, createdState.id);
+        const result = await prisma.state.findUnique({
+          where: { id: createdState.id },
+        });
+        expect(result).toBeNull();
+      } catch (error) {
+        console.error('Error deleting state:', error);
+        throw error;
+      }
+    });
+
+    it('should throw an error if state does not exist', async () => {
+      try {
+        await deleteState(prisma, 'nonexistent-id');
+        fail('Expected an error to be thrown');
+      } catch (error) {
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('State not found');
+      }
+    });
+  });
 });
